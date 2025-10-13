@@ -114,6 +114,17 @@ WEBDRIVER_BASEURL_USER_FRIENDLY = (
 )
 SQLLAB_CTAS_NO_LIMIT = True
 
+# Set a secure SECRET_KEY
+SECRET_KEY = os.getenv("SECRET_KEY", "dvM3sE4ZiZmsyy9M_R-44eG7iIUDkntNq5lhIRbN-T3AQlTQBLzqpaNi")
+
+# 设置默认语言为简体中文
+BABEL_DEFAULT_LOCALE = "zh"
+# 可选的语言列表
+LANGUAGES = {
+    "en": {"flag": "us", "name": "English"},
+    "zh": {"flag": "cn", "name": "Chinese"},
+}
+
 log_level_text = os.getenv("SUPERSET_LOG_LEVEL", "INFO")
 LOG_LEVEL = getattr(logging, log_level_text.upper(), logging.INFO)
 
