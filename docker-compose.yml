@@ -1,0 +1,126 @@
+# ==========================================
+# Superset 中文版 Docker Compose 配置
+# ==========================================
+
+version: '3.8'
+
+services:
+  # PostgreSQL 数据库 (Superset 元数据存储)
+  db:
+    image: postgres:16
+    container_name: superset_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: superset
+      POSTGRES_USER: superset
+      POSTGRES_PASSWORD: superset
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db_home:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U superset -d superset"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis 缓存
+  redis:
+    image: redis:7
+    container_name: superset_cache
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Superset 应用
+  superset:
+    image: lutinglt/superset-zh:latest
+    container_name: superset_app
+    restart: unless-stopped
+    ports:
+      - "8088:8088"
+    environment:
+      - SUPERSET_CONFIG_PATH=/app/superset_config.py
+    volumes:
+      - superset_home:/app/superset_home
+      - ./superset_config.py:/app/superset_config.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8088/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Superset 初始化 (仅运行一次)
+  superset-init:
+    image: lutinglt/superset-zh:latest
+    container_name: superset_init
+    environment:
+      - SUPERSET_CONFIG_PATH=/app/superset_config.py
+    volumes:
+      - superset_home:/app/superset_home
+      - ./superset_config.py:/app/superset_config.py:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      bash -c "
+        superset fab create-admin --username admin --firstname Admin --lastname User --email admin@superset.apache.org --password admin &&
+        superset db upgrade &&
+        superset init
+      "
+    restart: "no"
+
+  # Superset 后台任务处理器
+  superset-worker:
+    image: lutinglt/superset-zh:latest
+    container_name: superset_worker
+    restart: unless-stopped
+    environment:
+      - SUPERSET_CONFIG_PATH=/app/superset_config.py
+    volumes:
+      - superset_home:/app/superset_home
+      - ./superset_config.py:/app/superset_config.py:ro
+    depends_on:
+      - superset-init
+    command: ["superset", "celery", "worker", "--app=superset.tasks.celery_app:app", "--pool=prefork", "--max-tasks-per-child=128", "--concurrency=2"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A superset.tasks.celery_app:app inspect ping -d celery@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Superset 定时任务调度器
+  superset-worker-beat:
+    image: lutinglt/superset-zh:latest
+    container_name: superset_worker_beat
+    restart: unless-stopped
+    environment:
+      - SUPERSET_CONFIG_PATH=/app/superset_config.py
+    volumes:
+      - superset_home:/app/superset_home
+      - ./superset_config.py:/app/superset_config.py:ro
+    depends_on:
+      - superset-worker
+    command: ["superset", "celery", "beat", "--app=superset.tasks.celery_app:app"]
+
+volumes:
+  superset_home:
+    name: superset_superset_home
+  db_home:
+    name: superset_db_home
+  redis_data:
+    name: superset_redis_data
